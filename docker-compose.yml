@@ -1,0 +1,46 @@
+name: finops-loop
+
+services:
+  redis:
+    image: redis:7-alpine
+    # noeviction: evicting a ledger key would silently reset a task's budget.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:6390:6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+  governor:
+    build: .
+    image: finops-loop
+    ports: ["127.0.0.1:8100:8100"]
+    environment:
+      FINOPS_REDIS_URL: redis://redis:6379/0
+      FINOPS_PRIMARY_URL: ${FINOPS_PRIMARY_URL:-http://mock-llm:8101}
+      # With `--profile ollama`, set this to http://ollama:11434
+      FINOPS_LOCAL_URL: ${FINOPS_LOCAL_URL:-http://mock-llm:8101}
+      FINOPS_LOCAL_MODEL: ${FINOPS_LOCAL_MODEL:-qwen2.5:1.5b}
+      # Made-up price for the mock model. Replace with your provider's current prices.
+      FINOPS_PRICES: ${FINOPS_PRICES:-{"mock-large":{"input_usd_per_mtok":"1","output_usd_per_mtok":"4"}}}
+      HF_HOME: /models
+    volumes:
+      # Reuses the embedding model already in your Windows cache; nothing is downloaded.
+      - ${USERPROFILE}/.cache/huggingface:/models:ro
+    depends_on:
+      redis: { condition: service_healthy }
+      mock-llm: { condition: service_started }
+
+  mock-llm:
+    image: finops-loop
+    pull_policy: never
+    command: ["uvicorn", "finops_loop.mock_llm:app", "--host", "0.0.0.0", "--port", "8101"]
+
+  ollama:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    volumes: ["ollama-models:/root/.ollama"]
+
+volumes:
+  redis-data:
+  ollama-models:

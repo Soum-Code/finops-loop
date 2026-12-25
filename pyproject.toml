@@ -1,0 +1,49 @@
+[project]
+name = "finops-loop"
+version = "0.1.0"
+description = "Cost governor and loop breaker for multi-step AI agents"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "numpy>=2.0",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "redis>=5.2",
+    "sentence-transformers>=5.0",
+    "torch>=2.6",
+    "uvicorn>=0.34",
+]
+
+[dependency-groups]
+dev = ["fakeredis[lua]>=2.26", "mypy>=1.14", "pytest>=8.3", "pytest-asyncio>=0.25"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["finops_loop"]
+
+# CPU-only torch: the embedder never uses a GPU, and the CUDA wheels are several GB.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+packages = ["finops_loop", "benchmarks"]
+
+[[tool.mypy.overrides]]
+module = ["sentence_transformers.*"]
+ignore_missing_imports = true
