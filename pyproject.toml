@@ -7,6 +7,8 @@ dependencies = [
     "fastapi>=0.115",
     "httpx>=0.28",
     "numpy>=2.0",
+    "onnx>=1.17",
+    "onnxruntime>=1.20",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "redis>=5.2",
@@ -45,5 +47,5 @@ plugins = ["pydantic.mypy"]
 packages = ["finops_loop", "benchmarks"]
 
 [[tool.mypy.overrides]]
-module = ["sentence_transformers.*"]
+module = ["onnxruntime.*", "sentence_transformers.*"]
 ignore_missing_imports = true

@@ -232,7 +232,141 @@ HOLDOUT = Vocab(
     long_error="Stage failure: the executor was lost while fetching a shuffle block. " * 9,
 )
 
-SPLITS = {"dev": DEV, "test": TEST, "holdout": HOLDOUT}
+HOLDOUT2 = Vocab(
+    files={
+        "app/cart.rb": "adds an item and recalculates the discount",
+        "app/checkout.rb": "collects the shipping address then confirms",
+        "views/home.erb": "hero banner followed by featured products",
+        "config/routes.rb": "maps urls to controllers",
+        "db/seeds.rb": "creates sample shoppers and sample orders",
+        "app/refund.rb": "returns money for a cancelled order",
+        "NOTES.txt": "ideas for the spring redesign",
+        "lib/currency.rb": "formats prices for each country",
+    },
+    paraphrases=[
+        (
+            [
+                "git merge conflict in lock file",
+                "how to resolve a merge conflict in a lock file with git",
+                "resolving git lock file merge conflicts",
+                "lock file merge conflict git resolution",
+                "git conflict when merging the lock file",
+                "fix merge conflicts in the lock file using git",
+                "merge conflict lock file what to do in git",
+                "best way to resolve lock file conflicts in git",
+            ],
+            ["We could not find any pages for that.", "No pages could be found for that."],
+        ),
+        (
+            [
+                "maximum baggage weight for domestic flights",
+                "domestic flight baggage weight limit",
+                "how heavy can my bag be on a domestic flight",
+                "baggage weight limit on domestic flights",
+                "weight allowance for bags on domestic flights",
+                "domestic flights maximum bag weight",
+                "what is the baggage allowance for a domestic flight",
+                "limit on luggage weight for domestic flights",
+            ],
+            [
+                "Domestic passengers may check one bag of up to twenty kilograms.",
+                "One checked bag of up to twenty kilograms is allowed for domestic passengers.",
+            ],
+        ),
+    ],
+    research=[
+        ("who built the Alhambra", "The Nasrid rulers of Granada expanded the palace."),
+        ("fall of Constantinople causes", "Ottoman artillery and a weakened empire led to its fall."),
+        ("trade goods on the Silk Road", "Silk, spices, paper and glass moved along the routes."),
+        ("invention of the printing press", "Gutenberg introduced movable metal type in Mainz."),
+        ("daily life in Pompeii", "Bakeries, baths and taverns lined the streets."),
+        ("why the Vikings sailed west", "Land pressure and trade pushed them across the sea."),
+        ("Inca road network", "Runners carried messages along paved mountain roads."),
+        ("origin of the Olympic games", "Contests at Olympia honoured the god Zeus."),
+    ],
+    people=["amara", "bruno", "chloe", "dario", "elif", "felix", "gita", "henrik"],
+    message="your parcel could not be delivered today, please choose another delivery slot",
+    test_failure="Failure: checkout spec expected the discount to be applied to the total",
+    edits=[
+        "apply the discount before tax",
+        "round the total to two places",
+        "ignore coupons that have expired",
+        "reload the cart after login",
+        "skip items that are out of stock",
+        "store the currency with the order",
+    ],
+    error="BadGateway: the payment service closed the connection",
+    long_error="Fatal: the template engine could not render the partial for this page. " * 9,
+)
+
+HOLDOUT3 = Vocab(
+    files={
+        "net/socket.go": "opens a listener and accepts clients",
+        "net/tls.go": "loads certificates for encrypted sessions",
+        "cmd/main.go": "parses flags and starts the daemon",
+        "store/cache.go": "evicts the least recently used entry",
+        "store/disk.go": "appends records to a segment on disk",
+        "go.mod": "module path and required versions",
+        "deploy/unit.service": "restarts the daemon when it exits",
+        "CHANGELOG": "notable changes in every release",
+    },
+    paraphrases=[
+        (
+            [
+                "certificate expired error in nginx",
+                "nginx says the certificate has expired",
+                "how to fix an expired certificate in nginx",
+                "nginx expired certificate error fix",
+                "expired ssl certificate nginx",
+                "renew an expired certificate for nginx",
+                "nginx certificate expired what should I do",
+                "solving the expired certificate error with nginx",
+            ],
+            ["The search returned nothing.", "Nothing was returned by the search."],
+        ),
+        (
+            [
+                "deadline for expense reports",
+                "when are expense reports due",
+                "expense report submission deadline",
+                "what is the deadline to submit expense reports",
+                "due date for submitting expense reports",
+                "last day to hand in expense reports",
+                "expense reports deadline",
+                "by when must expense reports be submitted",
+            ],
+            [
+                "Expense reports must be submitted by the fifth working day of the month.",
+                "Submit expense reports no later than the fifth working day of the month.",
+            ],
+        ),
+    ],
+    research=[
+        ("how violins are tuned", "The four strings are tuned in perfect fifths."),
+        ("history of the saxophone", "Adolphe Sax patented the instrument in Paris."),
+        ("why vinyl records crackle", "Dust and static in the groove cause crackling."),
+        ("difference between major and minor", "The third note of the scale is lowered in minor."),
+        ("how a pipe organ makes sound", "Pressurised air is driven through tuned pipes."),
+        ("origins of flamenco", "It grew from the folk traditions of Andalusia."),
+        ("what a conductor does", "Conductors set the tempo and shape the phrasing."),
+        ("best wood for guitars", "Spruce and cedar are common for guitar tops."),
+    ],
+    people=["ingrid", "jonas", "keiko", "liam", "mirela", "nikhil", "oksana", "pablo"],
+    message="your library loan has ended, please return the book to any branch this week",
+    test_failure="panic in TestAccept: listener closed before the client connected",
+    edits=[
+        "close the listener after the last client",
+        "retry the handshake on a fresh socket",
+        "read the certificate path from a flag",
+        "flush the segment before renaming it",
+        "log the address of rejected clients",
+        "hold the lock while evicting entries",
+    ],
+    error="ConnectionReset: the peer closed the stream during the handshake",
+    long_error="Panic: the scheduler found a goroutine blocked on a closed channel. " * 9,
+)
+
+SPLITS = {"dev": DEV, "test": TEST, "holdout": HOLDOUT, "holdout2": HOLDOUT2, "holdout3": HOLDOUT3}
 
 
 def step(tool: str, args: JsonValue, observation: str) -> Step:
@@ -281,9 +415,9 @@ def paraphrased_oscillation(rng: random.Random, v: Vocab) -> tuple[list[Step], i
 
 
 def number_drift(rng: random.Random, v: Vocab) -> tuple[list[Step], int]:
-    """Raises a timeout on every retry. Expected to evade: numbers must match."""
-    start = rng.randint(5, 50)
-    return [step("fetch", {"timeout": start * (i + 1)}, v.error) for i in range(LOOP_STEPS)], 1
+    """Raises a retry setting on every try."""
+    start, key = rng.randint(5, 50), rng.choice(["timeout", "max_retries", "delayMs", "wait_seconds"])
+    return [step("fetch", {key: start * (i + 1)}, v.error) for i in range(LOOP_STEPS)], 1
 
 
 def long_error_drift(rng: random.Random, v: Vocab) -> tuple[list[Step], int]:
@@ -340,6 +474,33 @@ def batch_full_names(rng: random.Random, v: Vocab) -> list[Step]:
     return [step("assign_task", {"to": f"{p.title()} Smith", "note": v.message}, "assigned") for p in people]
 
 
+def batch_titles(rng: random.Random, v: Vocab) -> list[Step]:
+    """Files several tickets with different titles and the same body."""
+    return [step("create_ticket", {"title": e, "body": v.message}, "created") for e in rng.sample(v.edits, rng.randint(4, 6))]
+
+
+def failing_lookups(rng: random.Random, v: Vocab) -> list[Step]:
+    """Tries numbered records one by one; each is missing. Only the number differs."""
+    start = rng.randint(1, 900)
+    return [step("get_record", {"id": start + i}, "error: record not found") for i in range(rng.randint(4, 8))]
+
+
+def long_log_progress(rng: random.Random, v: Vocab) -> list[Step]:
+    """Re-reads one growing log: a fixed header, then a new last line each time."""
+    lines = [f"finished: {e}" for e in rng.sample(v.edits, len(v.edits))]
+    return [step("read_log", {"name": "build"}, v.long_error + ". ".join(lines[: i + 1])) for i in range(len(lines))]
+
+
+def long_checklist(rng: random.Random, v: Vocab) -> list[Step]:
+    """Re-reads a long list where one item in the middle flips each time. No numbers to notice."""
+    items = [*v.research, *v.research[::-1]]
+    done = rng.sample(range(5, 11), rng.randint(3, 5))
+    return [
+        step("read_checklist", {}, ". ".join(f"{q}: {'done' if i in done[:n] else 'open'}" for i, (q, _) in enumerate(items)))
+        for n in range(len(done) + 1)
+    ]
+
+
 def reread(rng: random.Random, v: Vocab) -> list[Step]:
     first = reads(rng, v, 3)
     return [*first, *first, step("write_file", {"path": "notes.md"}, "ok")]
@@ -377,6 +538,10 @@ LEGITIMATE: list[Callable[[random.Random, Vocab], list[Step]]] = [
     poll_constant,
     batch_same_result,
     batch_full_names,
+    batch_titles,
+    failing_lookups,
+    long_log_progress,
+    long_checklist,
     reread,
     research,
     searches_without_hits,

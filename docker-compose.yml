@@ -14,7 +14,7 @@ services:
   governor:
     build: .
     image: finops-loop
-    ports: ["127.0.0.1:8100:8100"]
+    ports: ["127.0.0.1:${FINOPS_PORT:-8100}:8100"]
     environment:
       FINOPS_REDIS_URL: redis://redis:6379/0
       FINOPS_PRIMARY_URL: ${FINOPS_PRIMARY_URL:-http://mock-llm:8101}

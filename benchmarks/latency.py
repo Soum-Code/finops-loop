@@ -20,7 +20,7 @@ from finops_loop.models import Policy, Settings, Step, Usage
 SAMPLES = 400
 WARMUP = 20
 SHORT = "Error: connection to the upstream service timed out"
-LONG = ("The search returned an article about connection pools and blocking calls. " * 6)[:395]
+LONG = ("The search returned an article about connection pools and blocking calls. " * 6)[:295]
 
 
 async def measure(redis: Redis, embedder: Embedder, name: str, observation: str) -> None:
@@ -44,7 +44,7 @@ async def main() -> None:
     print(f"{SAMPLES} samples each, one caller")
     await measure(redis, NoEmbedder(), "loop + budget check, no embedding model", SHORT)
     await measure(redis, real, "with MiniLM, 51-character observation", SHORT)
-    await measure(redis, real, "with MiniLM, 395-character observation", LONG)
+    await measure(redis, real, "with MiniLM, 295-character observation", LONG)
     await redis.aclose()
 
 

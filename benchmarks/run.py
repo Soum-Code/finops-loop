@@ -1,10 +1,11 @@
 """Replay synthetic traces through the governor: savings, wrongful kills and wrongful downgrades.
 
   uv run python -m benchmarks.run --split dev       compares thresholds (use this to choose)
-  uv run python -m benchmarks.run --split holdout   reports the default policy on unseen text
+  uv run python -m benchmarks.run --split holdout3  reports the default policy on unseen text
 
 The test split exposed wrongful kills of batch emails. The detector was changed because of it, so
-it no longer counts as unseen; holdout was written afterwards.
+it no longer counts as unseen. The same happened with holdout2 and messages to people with full names.
+holdout3 was written after the last change and scores the current detector.
 
 A replay cannot show whether the local model would have rescued or derailed a task.
 """
@@ -127,7 +128,7 @@ def by_category(r: Result) -> None:
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--split", choices=["dev", "test", "holdout"], required=True)
+    parser.add_argument("--split", choices=["dev", "test", "holdout", "holdout2", "holdout3"], required=True)
     parser.add_argument("--per-category", type=int, default=10)
     options = parser.parse_args()
     logging.getLogger("finops_loop").setLevel(logging.ERROR)

@@ -95,16 +95,41 @@ async def test_semantic_repeat_needs_equal_numbers(make_governor):
     assert [d.match for d in got] == [Match.NONE, Match.SEMANTIC, Match.NONE]
 
 
-async def test_same_message_to_different_people_is_not_a_repeat(make_governor):
+@pytest.mark.parametrize("to", ["{}@example.com", "{} Smith"])
+async def test_same_message_to_different_people_is_not_a_repeat(make_governor, to):
     body = "the maintenance window starts tonight so please save all of your work before then"
-    mails = [step("send", {"to": f"{who}@example.com", "body": body}, "sent") for who in ("ann", "ben", "cat", "dan")]
+    mails = [step("send", {"to": to.format(who), "body": body}, "sent") for who in ("ann", "ben", "cat", "dan")]
     assert {d.match for d in await run(make_governor(), *mails)} == {Match.NONE}
 
 
 async def test_text_too_long_to_embed_is_hash_only(embedder):
     seen = await inspect(step(args={"body": "x " * 300}, obs="y " * 300), [], embedder, Policy())
-    assert embedder.embedded == 0 and seen.fingerprint.action_vec is None
+    assert embedder.embedded == 0 and seen.fingerprint.action_vecs is None
     assert Fingerprint.load(seen.fingerprint.dump()) == seen.fingerprint
+
+
+async def test_fingerprint_survives_storage(embedder):
+    seen = await inspect(step(args={"to": "ann lee", "n": 2, "body": "see you soon"}, obs="sent ok"), [], embedder, Policy())
+    loaded = Fingerprint.load(seen.fingerprint.dump())
+    assert len(loaded.action_vecs) == 2 and loaded.literals == seen.fingerprint.literals
+    assert loaded.observation_vec @ seen.fingerprint.observation_vec == pytest.approx(1, abs=1e-3)
+
+
+async def test_rereading_a_growing_log_is_not_a_repeat(make_governor):
+    logs = [step("read_log", {}, "build started " * 40 + "step done " * n) for n in range(5)]
+    assert {d.match for d in await run(make_governor(), *logs)} == {Match.NONE}
+
+
+@pytest.mark.parametrize("key", ["timeout", "timeout_s", "timeoutMs", "maxRetries", "retry-delay", "attempt"])
+async def test_raising_a_retry_setting_is_still_a_repeat(make_governor, key):
+    got = await run(make_governor(), *[step(args={"url": "a", key: n}, obs="refused") for n in (5, 10)])
+    assert got[1].match is Match.EXACT
+
+
+@pytest.mark.parametrize("key", ["waitlist", "page", "awaiting", "retrieve_id"])
+async def test_similar_looking_keys_still_count(make_governor, key):
+    got = await run(make_governor(), *[step(args={"url": "a", key: n}, obs="refused") for n in (5, 10)])
+    assert got[1].match is Match.NONE
 
 
 async def test_half_open_probe_closes_on_new_step_and_reopens_on_repeat(make_governor, clock):
