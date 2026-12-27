@@ -44,6 +44,17 @@ async def test_rereading_each_file_once_is_not_a_loop(make_governor):
     assert all(d.route is not Route.DENY for d in got)
 
 
+async def test_rerunning_three_checks_after_each_edit_is_not_a_loop(make_governor):
+    edits = [step("edit", {"patch": word}, "ok") for word in ("one", "two", "three", "four")]
+    got = await run(make_governor(), *[s for e in edits for s in (e, A, B, C)])
+    assert Route.DENY not in {d.route for d in got}
+
+
+async def test_three_step_cycle_is_killed_on_its_third_round(make_governor):
+    got = await run(make_governor(), A, B, C, A, B, C, A)
+    assert [d.route is Route.DENY for d in got] == [False] * 6 + [True]
+
+
 async def test_edit_test_cycle_resets_the_streak(make_governor):
     fail = step("pytest", {}, "1 failed: test_login")
     edits = [step("edit", {"patch": word}, "ok") for word in ("one", "two", "three", "four", "five")]

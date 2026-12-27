@@ -47,7 +47,7 @@ local cap_cost, cap_tokens = tonumber(ARGV[7]), tonumber(ARGV[8])
 local downgrade_at, kill_at = tonumber(ARGV[9]), tonumber(ARGV[10])
 local cooldown_ms, resv_ttl_ms = tonumber(ARGV[11]), tonumber(ARGV[12])
 local window, state_ttl = tonumber(ARGV[13]), ARGV[14]
-local killable, request_hash = ARGV[15] == '1', ARGV[16]
+local killable, request_hash, gap = ARGV[15] == '1', ARGV[16], tonumber(ARGV[17])
 local streak = field('streak')
 local is_repeat = occurrences > 0
 -- Calls with no new tool result, and resends of the same request, say nothing about looping.
@@ -93,7 +93,8 @@ elseif state == 'half_open' then
 elseif judged then
   streak = is_repeat and streak + 1 or 0
   -- The state itself must recur kill_at - 1 times: re-reading files a, b, c once is not a loop.
-  if killable and streak >= kill_at and occurrences >= kill_at - 1 then return trip() end
+  -- And since the last new step (gap < streak): re-running three checks after a new edit is not one.
+  if killable and streak >= kill_at and occurrences >= kill_at - 1 and gap < streak then return trip() end
   state = streak >= downgrade_at and 'degraded' or 'closed'
 end
 
@@ -177,6 +178,7 @@ class Governor:
                     policy.state_ttl_s,
                     int(not policy.poll_tools.issuperset(step.tool.split("+"))),
                     step.request_hash,
+                    seen.gap if seen else 0,
                 ],
             ),
         )

@@ -6,7 +6,8 @@
 The test split exposed wrongful kills of batch emails. The detector was changed because of it, so
 it no longer counts as unseen. The same happened with holdout2 and messages to people with full names.
 A code review then exposed kills of shell and SQL searches and of lookups in different fields, so two
-legitimate categories were added and holdout4 was written. It scores the current detector.
+legitimate categories were added and holdout4 was written. A later change, found in
+recordings of real agents (see recordings.py), left its scores the same.
 
 A replay cannot show whether the local model would have rescued or derailed a task.
 """

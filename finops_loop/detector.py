@@ -199,7 +199,13 @@ def _is_similar(a: Fingerprint, b: Fingerprint, policy: Policy) -> bool:
 class Inspection:
     match: Match
     occurrences: int  # how many recent steps this one repeats
+    gap: int  # how many steps ago the latest of them was; 0 if none
     fingerprint: Fingerprint
+
+
+def _inspection(match: Match, repeats: list[bool], fingerprint: Fingerprint) -> Inspection:
+    """`repeats` says for each recent step, newest first, whether the current one repeats it."""
+    return Inspection(match, sum(repeats), repeats.index(True) + 1 if any(repeats) else 0, fingerprint)
 
 
 async def inspect(step: Step, recent: list[Fingerprint], embedder: Embedder, policy: Policy) -> Inspection:
@@ -212,10 +218,10 @@ async def inspect(step: Step, recent: list[Fingerprint], embedder: Embedder, pol
     action_hash = _sha(json.dumps([step.tool, args], ensure_ascii=False))
     state_hash = _sha(action_hash + observation_hash)
 
-    exact = [old for old in recent if old.state_hash == state_hash]
-    if exact:
-        similar = sum(_is_similar(old, exact[0], policy) for old in recent if old.state_hash != state_hash)
-        return Inspection(Match.EXACT, len(exact) + similar, exact[0])
+    same = next((old for old in recent if old.state_hash == state_hash), None)
+    if same:
+        repeats = [old.state_hash == state_hash or _is_similar(old, same, policy) for old in recent]
+        return _inspection(Match.EXACT, repeats, same)
 
     # With no observation there is no evidence of being stuck, so only hashes are trusted.
     prose = [leaf for _, leaf in leaves if _is_prose(leaf)]
@@ -243,5 +249,5 @@ async def inspect(step: Step, recent: list[Fingerprint], embedder: Embedder, pol
         action_vecs=[vectors[leaf] for leaf in prose] if comparable else None,
         observation_vec=vectors.get(observation),
     )
-    similar = sum(_is_similar(old, current, policy) for old in recent)
-    return Inspection(Match.SEMANTIC if similar else Match.NONE, similar, current)
+    repeats = [_is_similar(old, current, policy) for old in recent]
+    return _inspection(Match.SEMANTIC if any(repeats) else Match.NONE, repeats, current)

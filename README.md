@@ -49,7 +49,7 @@ Ollama silently cuts prompts longer than its context setting, so raise `OLLAMA_C
 |---|---|---|
 | closed | the last tool result is new | primary model |
 | degraded | 2 repeats in a row | local model |
-| open | 3 repeats in a row and this state seen 3 times, or budget spent | refused: 423 loop, 402 budget |
+| open | 3 repeats in a row and this state seen 3 times, once since the last new step; or budget spent | refused: 423 loop, 402 budget |
 | half_open | 60 s after a loop trip | one local call; a new step closes it, a repeat reopens it |
 
 - **Repeat:** the same tool, arguments and result as one of the last 12 steps. Compared by SHA-256 first.
@@ -79,8 +79,8 @@ The hashes are not anonymous: someone who can read Redis could guess a short val
 
 Replay measured on 2026-12-27, latency on 2026-12-26, on a Ryzen 7 8840HS, Windows 11, Python 3.13, Redis 7 in Docker Desktop.
 
-**The traces are synthetic and written by the author of the detector.** They show how it behaves on known
-patterns, not how often real agents loop. Token sizes are assumed (1,500 + 400 per step in, 250 out). Loops run
+**These traces are synthetic and written by the author of the detector.** They show how it behaves on known
+patterns, not how often real agents loop (see below). Token sizes are assumed (1,500 + 400 per step in, 250 out). Loops run
 up to 25 steps unguarded; a longer baseline would make the savings look bigger. `holdout4` split, 90 looping and
 170 legitimate traces, 95% intervals:
 
@@ -94,9 +94,29 @@ up to 25 steps unguarded; a longer baseline would make the savings look bigger. 
 - All 6 wrongful kills are polling: "pending" returned several times. List such tools in `POLL_TOOLS`.
 - Thresholds were chosen on the `dev` split. Two later splits and a code review each exposed wrongful kills:
   messages to several people, shell and SQL searches, and one value looked up in different fields. The detector was
-  changed each time. `holdout4` was written after the last change and run once.
+  changed each time and `holdout4` was written. One later change, made after reading real runs, left its scores
+  exactly the same.
 - Reworded searches are the weak spot: 0 of 10 stopped here, 6 of 10 on the previous split. It depends on the
   wording. When the agent also returned to the same page between searches, 10 of 10 were stopped.
+
+**Real recorded runs.** 2,000 runs of coding agents on GitHub issues, replayed with budgets off. A solved run that is
+killed is a wrongful kill. 95% intervals:
+
+| Agent | Runs | Killed | Calls cut off |
+|---|---|---|---|
+| Claude 3.5/3.7 and GPT-4o, solved | 500 | 0 (0-0.8%) | 0% |
+| Claude 3.5/3.7 and GPT-4o, unsolved | 500 | 5 = 1.0% (0.4-2.3%) | 1.6% |
+| Fine-tuned Llama, solved | 500 | 11 = 2.2% (1.2-3.9%) | 2.9% |
+| Fine-tuned Llama, unsolved | 500 | 110 = 22.0% (18.6-25.8%) | 22.2% |
+
+- Strong agents rarely loop, so expect little saving there. The weaker agent looped often.
+- All 11 killed runs were really repeating themselves (the same rejected edit, the same files) and got out alone.
+- A separate 2,000 runs were read first. They showed one healthy pattern being killed, re-running the same three
+  checks after a new edit, which was then fixed. On the runs above that fix changed only one kill in each unsolved row.
+- Most tool calls were parsed from text. A replay cannot show what the agent would have done after a downgrade.
+- Sources: [SWE-smith trajectories](https://huggingface.co/datasets/SWE-bench/SWE-smith-trajectories) (MIT) and
+  [SWE-agent trajectories](https://huggingface.co/datasets/nebius/SWE-agent-trajectories) by Nebius (CC BY 4.0).
+  `benchmarks/recordings.py` says which files to download and how to run it.
 
 **Loops it misses (0/10 each).** Only the budget cap stops these:
 - A long error with one changing word. Matching these also killed agents that re-read a growing log.
