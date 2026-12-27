@@ -55,11 +55,13 @@ Ollama silently cuts prompts longer than its context setting, so raise `OLLAMA_C
 - **Repeat:** the same tool, arguments and result as one of the last 12 steps. Compared by SHA-256 first.
   Request ids and retry settings (such as `timeout` or `max_retries`) are ignored in arguments; timestamps and
   durations are masked in results. If the hash misses, MiniLM similarity must be 0.90 or more for the result and
-  for each argument separately. Numbers and single-word arguments must match exactly. Arguments or results over
-  300 characters are compared by hash only.
+  for each argument separately. Argument names, numbers, single words and anything that looks like code (shell, SQL,
+  paths) must match exactly. Arguments or results over 300 characters are compared by hash only.
 - **Not judged:** calls with no new tool result, and resends of the same request. The budget still applies.
 - **Budget:** the worst case is reserved before a call and corrected to real usage after it, in one atomic Redis
-  script, so parallel calls cannot overshoot together. Calls with unknown outcome are charged in full.
+  script, so parallel calls cannot overshoot together. Input is reserved at one token per byte, about 3-4 times what
+  normal text uses, so a long prompt can be refused before the budget is really spent: raise the caps for long
+  contexts. Timeouts, including a 504 from the provider, are charged in full; other error replies are charged zero.
 - **Failures:** Redis down means refuse (503). Ollama down means use the primary, except for a tripped task.
 
 Settings are environment variables, for example `FINOPS_POLICY__MAX_COST_USD`, `FINOPS_POLICY__MAX_TOKENS` and
@@ -68,30 +70,33 @@ Settings are environment variables, for example `FINOPS_POLICY__MAX_COST_USD`, `
 | Redis key | Holds | TTL |
 |---|---|---|
 | `finops:{task}:state` | breaker state, spend, streak | 24 h since last call |
-| `finops:{task}:steps` | last 12 step hashes and vectors, no text | 24 h since last call |
+| `finops:{task}:steps` | last 12 steps: tool names, hashes and vectors, no readable values | 24 h since last call |
 | `finops:{task}:resv` | calls in flight | 24 h; each one is charged after 5 min |
+
+The hashes are not anonymous: someone who can read Redis could guess a short value and check it.
 
 ## Measured results
 
-Measured on 2026-12-26 on a Ryzen 7 8840HS, Windows 11, Python 3.13, Redis 7 in Docker Desktop.
+Replay measured on 2026-12-27, latency on 2026-12-26, on a Ryzen 7 8840HS, Windows 11, Python 3.13, Redis 7 in Docker Desktop.
 
 **The traces are synthetic and written by the author of the detector.** They show how it behaves on known
 patterns, not how often real agents loop. Token sizes are assumed (1,500 + 400 per step in, 250 out). Loops run
-up to 25 steps unguarded; a longer baseline would make the savings look bigger. `holdout3` split, 90 looping and
-150 legitimate traces, 95% intervals:
+up to 25 steps unguarded; a longer baseline would make the savings look bigger. `holdout4` split, 90 looping and
+170 legitimate traces, 95% intervals:
 
 | Policy | Paid tokens after loop starts | Loops stopped | Legitimate tasks killed | Legitimate calls downgraded |
 |---|---|---|---|---|
-| Budget cap only | 3.4% less | 0/90 | 0/150 (0-2.5%) | 0% |
-| Hashes only | 69.5% less | 50/90 | 5/150 = 3.3% (1.4-7.6%) | 3.6% |
-| **Hashes + embeddings (default)** | **75.6% less** | **66/90** | **5/150 = 3.3% (1.4-7.6%)** | 3.6% |
-| Default + `POLL_TOOLS` | 75.6% less | 66/90 | 0/150 (0-2.5%) | 5.2% |
+| Budget cap only | 4.6% less | 0/90 | 0/170 (0-2.2%) | 0% |
+| Hashes only | 69.7% less | 50/90 | 6/170 = 3.5% (1.6-7.5%) | 2.8% |
+| **Hashes + embeddings (default)** | **74.0% less** | **60/90** | **6/170 = 3.5% (1.6-7.5%)** | 2.8% |
+| Default + `POLL_TOOLS` | 74.0% less | 60/90 | 0/170 (0-2.2%) | 4.7% |
 
-- All 5 wrongful kills are polling: "pending" returned several times. List such tools in `POLL_TOOLS`.
-- Thresholds were chosen on the `dev` split. Two later splits each exposed wrongful kills of messages sent to
-  several people (first by email address, then by full name: 14 of 140 legitimate traces killed on `holdout2`).
-  The detector was changed each time, and `holdout3` was written after the last change and run once.
-- Reworded searches are caught in 6 of 10 traces.
+- All 6 wrongful kills are polling: "pending" returned several times. List such tools in `POLL_TOOLS`.
+- Thresholds were chosen on the `dev` split. Two later splits and a code review each exposed wrongful kills:
+  messages to several people, shell and SQL searches, and one value looked up in different fields. The detector was
+  changed each time. `holdout4` was written after the last change and run once.
+- Reworded searches are the weak spot: 0 of 10 stopped here, 6 of 10 on the previous split. It depends on the
+  wording. When the agent also returned to the same page between searches, 10 of 10 were stopped.
 
 **Loops it misses (0/10 each).** Only the budget cap stops these:
 - A long error with one changing word. Matching these also killed agents that re-read a growing log.
@@ -120,7 +125,7 @@ uv run pytest
 Runs offline on an in-memory Redis. To use a disposable real one, set `FINOPS_TEST_REDIS_URL` (the database is wiped).
 
 ```powershell
-uv run python -m benchmarks.run --split holdout3
+uv run python -m benchmarks.run --split holdout4
 ```
 
 ```powershell
@@ -129,6 +134,9 @@ docker compose up -d redis; uv run python -m benchmarks.latency
 
 ## Limits
 
-- Streaming is rejected, and only the OpenAI chat format is supported.
+- Streaming is rejected, and only the OpenAI chat format is supported. Images, audio and files are refused, because
+  their cost cannot be bounded in advance.
+- Without an output limit from the caller, `max_tokens` is added. For models that reject it, such as OpenAI's o-series,
+  send `max_completion_tokens` yourself.
 - An agent that changes its own `X-Task-ID` gets a new budget. There is no authentication; ports bind to localhost.
 - The replay cannot show whether a local model rescues or derails a task.

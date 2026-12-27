@@ -68,6 +68,12 @@ async def test_poll_tools_are_downgraded_but_not_killed(make_governor):
     assert [d.route for d in got] == [Route.PRIMARY] * 2 + [Route.LOCAL] * 4
 
 
+async def test_poll_tools_called_together_are_not_killed(make_governor):
+    poll = step("job_a+job_b", {"id": 7}, "pending")
+    got = await run(make_governor(poll_tools={"job_a", "job_b"}), *[poll] * 6)
+    assert Route.DENY not in {d.route for d in got}
+
+
 async def test_volatile_fields_are_ignored(make_governor):
     got = await run(
         make_governor(),
@@ -100,6 +106,42 @@ async def test_same_message_to_different_people_is_not_a_repeat(make_governor, t
     body = "the maintenance window starts tonight so please save all of your work before then"
     mails = [step("send", {"to": to.format(who), "body": body}, "sent") for who in ("ann", "ben", "cat", "dan")]
     assert {d.match for d in await run(make_governor(), *mails)} == {Match.NONE}
+
+
+async def test_same_word_in_different_fields_is_not_a_repeat(make_governor):
+    looks = [step("find", {field: "smith"}, "no results") for field in ("name", "city", "company", "email")]
+    assert {d.match for d in await run(make_governor(), *looks)} == {Match.NONE}
+
+
+@pytest.mark.parametrize(
+    "command",
+    ['grep -rn "{}" src with every python file included', "select all from people where city = '{}' and active", "git log --author={} for the main branch"],
+)
+async def test_commands_differing_in_one_word_are_not_repeats(make_governor, command):
+    steps = [step("run", {"cmd": command.format(w)}, "no matches") for w in ("load", "read", "save", "init")]
+    assert {d.match for d in await run(make_governor(action_similarity=0.5), *steps)} == {Match.NONE}
+
+
+async def test_edits_differing_in_indentation_are_not_repeats(make_governor):
+    edits = [step("edit", {"text": " " * n + "return x"}, "ok") for n in (0, 4, 8, 12)]
+    assert Match.EXACT not in {d.match for d in await run(make_governor(), *edits)}
+
+
+async def test_values_are_not_stored_readable(make_governor, redis):
+    await run(make_governor(), step("login", {"user": "ann", "password": "hunter2"}, "SSN 123456789"))
+    blob = (await redis.lrange("finops:{job}:steps", 0, -1))[0]
+    assert b"hunter2" not in blob and b"ann" not in blob and b"123456789" not in blob
+
+
+async def test_vectors_from_another_model_do_not_crash(make_governor, embedder, monkeypatch):
+    governor, original = make_governor(), embedder.embed
+
+    async def shorter(texts):
+        return [v[:100] for v in await original(texts)]
+
+    await run(governor, step(args={"q": "a b"}, obs="none found"))
+    monkeypatch.setattr(embedder, "embed", shorter)
+    assert (await run(governor, step(args={"q": "a c"}, obs="none found")))[0].match is Match.NONE
 
 
 async def test_text_too_long_to_embed_is_hash_only(embedder):
@@ -144,6 +186,14 @@ async def test_half_open_probe_closes_on_new_step_and_reopens_on_repeat(make_gov
     again = await run(governor, B, B)
     assert [d.reason for d in again] == [Reason.PROBE, Reason.LOOP]
     assert (await governor.snapshot("job")).trips == 3
+
+
+async def test_resent_probe_does_not_trip_again(make_governor, clock):
+    governor = make_governor()
+    await run(governor, A, A, A, A)
+    clock.now += 61
+    probe = A.model_copy(update={"request_hash": "probe"})
+    assert [d.reason for d in await run(governor, probe, probe)] == [Reason.PROBE] * 2
 
 
 async def test_only_one_probe_at_a_time(make_governor, clock):

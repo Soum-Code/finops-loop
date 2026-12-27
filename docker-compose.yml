@@ -23,6 +23,20 @@ services:
       FINOPS_LOCAL_MODEL: ${FINOPS_LOCAL_MODEL:-qwen2.5:1.5b}
       # Made-up price for the mock model. Replace with your provider's current prices.
       FINOPS_PRICES: ${FINOPS_PRICES:-{"mock-large":{"input_usd_per_mtok":"1","output_usd_per_mtok":"4"}}}
+      # No value here means: passed through when set on the host, otherwise the default in models.py.
+      FINOPS_REQUEST_TIMEOUT_S:
+      FINOPS_DEFAULT_MAX_OUTPUT_TOKENS:
+      FINOPS_POLICY__MAX_COST_USD:
+      FINOPS_POLICY__MAX_TOKENS:
+      FINOPS_POLICY__WINDOW:
+      FINOPS_POLICY__ACTION_SIMILARITY:
+      FINOPS_POLICY__OBSERVATION_SIMILARITY:
+      FINOPS_POLICY__DOWNGRADE_STREAK:
+      FINOPS_POLICY__KILL_STREAK:
+      FINOPS_POLICY__POLL_TOOLS:
+      FINOPS_POLICY__COOLDOWN_S:
+      FINOPS_POLICY__STATE_TTL_S:
+      FINOPS_POLICY__RESERVATION_TTL_S:
       HF_HOME: /models
     volumes:
       # Reuses the embedding model already in your Windows cache; nothing is downloaded.
@@ -39,6 +53,8 @@ services:
   ollama:
     image: ollama/ollama
     profiles: ["ollama"]
+    environment:
+      OLLAMA_CONTEXT_LENGTH:
     volumes: ["ollama-models:/root/.ollama"]
 
 volumes:

@@ -33,6 +33,8 @@ _VOLATILE_TEXT = re.compile(
     re.IGNORECASE,
 )
 _NUMBER = re.compile(r"\d+")
+# Marks of a command, query, path or identifier, where one changed word changes the meaning.
+_CODE = re.compile(r"""[_/=|<>{}$`"*\\]|(?<!\w)'|(?<!\S)-\w|\w\.\w""")
 
 # Longer text would be cut by the model, making edits past the cut look identical. Embedding its
 # two ends instead was tried: it killed agents that re-read a growing log or a long checklist.
@@ -107,7 +109,7 @@ class Fingerprint:
     tool: str
     state_hash: str
     observation_hash: str
-    literals: str  # numbers and identifiers, compared exactly
+    literals: str  # hash of argument names, numbers and non-prose arguments, compared exactly
     action_vecs: list[Vector] | None  # one per prose argument; None if not comparable
     observation_vec: Vector | None
 
@@ -150,17 +152,20 @@ def _canonical(value: JsonValue) -> JsonValue:
         return {k: _canonical(v) for k, v in sorted(value.items()) if not _is_volatile(k)}
     if isinstance(value, list):
         return [_canonical(v) for v in value]
-    if isinstance(value, str):
-        return " ".join(value.split())
     return value
 
 
-def _leaves(value: JsonValue) -> list[str]:
+def _leaves(value: JsonValue, path: str = "") -> list[tuple[str, str]]:
+    """Every scalar argument with the path of keys leading to it."""
     if isinstance(value, dict):
-        return [leaf for v in value.values() for leaf in _leaves(v)]
+        return [leaf for k, v in value.items() for leaf in _leaves(v, f"{path}/{k}")]
     if isinstance(value, list):
-        return [leaf for v in value for leaf in _leaves(v)]
-    return [] if value is None else [str(value)]
+        return [leaf for v in value for leaf in _leaves(v, path)]
+    return [] if value is None else [(path, str(value))]
+
+
+def _is_prose(text: str) -> bool:
+    return " " in text and _CODE.search(text) is None
 
 
 def _sha(text: str) -> str:
@@ -168,7 +173,8 @@ def _sha(text: str) -> str:
 
 
 def _cosine(a: Vector | None, b: Vector | None) -> float:
-    return float(a @ b) if a is not None and b is not None else 0.0
+    # Sizes differ when the embedding model was changed while a task was running.
+    return float(a @ b) if a is not None and b is not None and a.shape == b.shape else 0.0
 
 
 def _is_similar(a: Fingerprint, b: Fingerprint, policy: Policy) -> bool:
@@ -200,7 +206,7 @@ async def inspect(step: Step, recent: list[Fingerprint], embedder: Embedder, pol
     """Classify a step against the recent window and return its fingerprint for storage."""
     args = _canonical(step.args)
     leaves = _leaves(args)
-    action_text = " ".join(leaves)
+    action_text = " ".join(leaf for _, leaf in leaves)
     observation = _VOLATILE_TEXT.sub("~", " ".join(step.observation.split()))
     observation_hash = _sha(observation)
     action_hash = _sha(json.dumps([step.tool, args], ensure_ascii=False))
@@ -212,7 +218,7 @@ async def inspect(step: Step, recent: list[Fingerprint], embedder: Embedder, pol
         return Inspection(Match.EXACT, len(exact) + similar, exact[0])
 
     # With no observation there is no evidence of being stuck, so only hashes are trusted.
-    prose = [leaf for leaf in leaves if " " in leaf]
+    prose = [leaf for _, leaf in leaves if _is_prose(leaf)]
     comparable = bool(observation) and 0 < len(action_text) <= MAX_EMBED_CHARS
     texts = list(dict.fromkeys(prose)) if comparable else []
     if 0 < len(observation) <= MAX_EMBED_CHARS and observation not in texts:
@@ -222,14 +228,17 @@ async def inspect(step: Step, recent: list[Fingerprint], embedder: Embedder, pol
         tool=step.tool,
         state_hash=state_hash,
         observation_hash=observation_hash,
-        # Embeddings judge prose only. They barely separate page=2 from page=3, so numbers and
-        # single-word arguments must match exactly, and in the same position.
-        literals=json.dumps(
-            [
-                [None if " " in leaf else leaf for leaf in leaves],
-                _NUMBER.findall(action_text),
-                _NUMBER.findall(observation),
-            ]
+        # Embeddings judge prose only. They barely separate page=2 from page=3, so numbers,
+        # single words and code must match exactly, under the same argument name. Hashed because
+        # they can be passwords or personal data.
+        literals=_sha(
+            json.dumps(
+                [
+                    [(path, None if _is_prose(leaf) else leaf) for path, leaf in leaves],
+                    _NUMBER.findall(action_text),
+                    _NUMBER.findall(observation),
+                ]
+            )
         ),
         action_vecs=[vectors[leaf] for leaf in prose] if comparable else None,
         observation_vec=vectors.get(observation),

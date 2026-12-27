@@ -366,7 +366,74 @@ HOLDOUT3 = Vocab(
     long_error="Panic: the scheduler found a goroutine blocked on a closed channel. " * 9,
 )
 
-SPLITS = {"dev": DEV, "test": TEST, "holdout": HOLDOUT, "holdout2": HOLDOUT2, "holdout3": HOLDOUT3}
+HOLDOUT4 = Vocab(
+    files={
+        "scenes/harbor.tscn": "a dock with three moored boats",
+        "scenes/cave.tscn": "dark tunnels lit by glowing moss",
+        "scripts/player.gd": "handles jumping, climbing and swimming",
+        "scripts/enemy.gd": "patrols a path until it hears footsteps",
+        "audio/mix.cfg": "music, effects and voice volume groups",
+        "project.godot": "window size, input map and autoloads",
+        "story/act_one.md": "The keeper of the lighthouse goes missing",
+        "export.cfg": "platforms and signing options",
+    },
+    paraphrases=[
+        (
+            [
+                "player falls through the floor in godot",
+                "godot character falling through the ground",
+                "why does my godot player fall through the floor",
+                "character falls through floor godot fix",
+                "godot player drops through the floor collision",
+                "stop the player falling through the floor in godot",
+                "fix godot character that falls through ground",
+                "godot floor collision not stopping the player",
+            ],
+            ["There are no topics matching your query.", "No topics match your query."],
+        ),
+        (
+            [
+                "refund window for concert tickets",
+                "how long do I have to return concert tickets",
+                "concert ticket refund period",
+                "time limit for refunding concert tickets",
+                "concert tickets refund deadline",
+                "until when can concert tickets be refunded",
+                "refund time limit on tickets for concerts",
+                "what is the refund window on concert tickets",
+            ],
+            [
+                "Tickets can be refunded up to two weeks before the concert.",
+                "Up to two weeks before the concert, tickets can be refunded.",
+            ],
+        ),
+    ],
+    research=[
+        ("how sourdough starter works", "Wild yeast and bacteria ferment the flour."),
+        ("why bread goes stale", "Starch slowly recrystallises as bread cools."),
+        ("types of italian pasta", "Shapes differ by region and by the sauce served."),
+        ("how cheese is aged", "Wheels rest in cool rooms while moulds develop flavour."),
+        ("where saffron comes from", "Saffron is the dried stigma of a crocus flower."),
+        ("how to temper chocolate", "Controlled cooling gives chocolate its snap and shine."),
+        ("what makes chillies hot", "Capsaicin triggers the nerves that sense heat."),
+        ("history of tea in Japan", "Monks brought tea plants back from China."),
+    ],
+    people=["renata", "silas", "tamsin", "uwe", "violeta", "wendell", "xenia", "zoltan"],
+    message="the rehearsal has moved to the small hall, please bring your own music stand",
+    test_failure="test_jump failed: the player never left the ground",
+    edits=[
+        "raise the jump height a little",
+        "snap the player to moving platforms",
+        "play a splash when entering water",
+        "let enemies forget after a while",
+        "fade the music inside caves",
+        "save progress at every lantern",
+    ],
+    error="ExportError: the signing certificate was rejected by the store",
+    long_error="Script error: the node was freed while a signal was still being emitted. " * 9,
+)
+
+SPLITS = {"dev": DEV, "test": TEST, "holdout": HOLDOUT, "holdout2": HOLDOUT2, "holdout3": HOLDOUT3, "holdout4": HOLDOUT4}
 
 
 def step(tool: str, args: JsonValue, observation: str) -> Step:
@@ -514,6 +581,27 @@ def searches_without_hits(rng: random.Random, v: Vocab) -> list[Step]:
     return [step("search", {"query": q}, "No results found.") for q, _ in rng.sample(v.research, rng.randint(5, 8))]
 
 
+def commands_without_output(rng: random.Random, v: Vocab) -> list[Step]:
+    """One shell or SQL command per name; none finds anything. Some carry no code marks at all."""
+    command = rng.choice(
+        [
+            'grep -rn "{}" src --include=*.py',
+            "git log --author={} --oneline",
+            "SELECT id FROM members WHERE nickname = '{}' LIMIT 5",
+            "docker logs {}",
+            "systemctl status {}",
+        ]
+    )
+    return [step("shell", {"command": command.format(p)}, "(no output)") for p in rng.sample(v.people, rng.randint(5, 8))]
+
+
+def same_value_other_field(rng: random.Random, v: Vocab) -> list[Step]:
+    """Looks one name up in one field after another."""
+    fields = rng.sample(["name", "city", "company", "email", "street", "notes"], rng.randint(4, 6))
+    name = rng.choice(v.people)
+    return [step("find_customer", {f: name}, "no customers found") for f in fields]
+
+
 def retry_then_success(rng: random.Random, v: Vocab) -> list[Step]:
     path = rng.choice(sorted(v.files))
     return [*[step("upload", {"path": path}, v.error)] * rng.randint(2, 3), step("upload", {"path": path}, "stored")]
@@ -545,6 +633,8 @@ LEGITIMATE: list[Callable[[random.Random, Vocab], list[Step]]] = [
     reread,
     research,
     searches_without_hits,
+    commands_without_output,
+    same_value_other_field,
     retry_then_success,
 ]
 

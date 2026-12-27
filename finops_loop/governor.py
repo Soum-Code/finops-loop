@@ -97,12 +97,12 @@ elseif judged then
   state = streak >= downgrade_at and 'degraded' or 'closed'
 end
 
+redis.call('HSET', state_key, 'request', request_hash)
 redis.call('HSET', resv_key, resv_id, int(need_cost) .. ':' .. int(need_tokens) .. ':' .. int(now + resv_ttl_ms))
 if probe then return finish('local', 'half_open_probe') end
 if judged then
   redis.call('LPUSH', steps_key, blob)
   redis.call('LTRIM', steps_key, 0, window - 1)
-  redis.call('HSET', state_key, 'request', request_hash)
 end
 if state == 'degraded' then return finish('local', 'retry_downgraded') end
 return finish('primary', 'ok')
@@ -175,7 +175,7 @@ class Governor:
                     policy.reservation_ttl_s * 1000,
                     policy.window,
                     policy.state_ttl_s,
-                    int(step.tool not in policy.poll_tools),
+                    int(not policy.poll_tools.issuperset(step.tool.split("+"))),
                     step.request_hash,
                 ],
             ),

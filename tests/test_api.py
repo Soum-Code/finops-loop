@@ -100,7 +100,7 @@ async def test_tripped_task_never_falls_back_to_primary(client, upstream, clock)
 
 @pytest.mark.parametrize(
     ("failure", "status", "charged"),
-    [(httpx.ConnectError, 502, False), (httpx.ConnectTimeout, 502, False), (httpx.PoolTimeout, 502, False), (httpx.ReadTimeout, 504, True), (500, 500, False)],
+    [(httpx.ConnectError, 502, False), (httpx.ConnectTimeout, 502, False), (httpx.PoolTimeout, 502, False), (httpx.ReadTimeout, 504, True), (504, 504, True), (500, 500, False)],
 )
 async def test_failed_calls_are_settled(client, upstream, failure, status, charged):
     upstream.primary = failure
@@ -115,6 +115,19 @@ async def test_reservation_covers_every_choice(client, upstream):
     assert (await ask(client, history(0), max_tokens=60_000)).status_code == 200
     assert (await ask(client, history(0), max_tokens=60_000, n=4)).status_code == 402
     assert (await ask(client, history(0), max_completion_tokens=1, max_tokens=10**6)).status_code == 402
+    assert len(upstream.calls) == 1
+
+
+async def test_input_reservation_allows_one_token_per_byte(client, upstream):
+    digits = [{"role": "user", "content": "7," * 100_000}]
+    assert (await ask(client, digits, max_tokens=1)).status_code == 402
+    assert upstream.calls == []
+
+
+async def test_input_of_unknown_cost_is_refused(client, upstream):
+    image = {"type": "image_url", "image_url": {"url": "https://x/y.png"}}
+    assert (await ask(client, [{"role": "user", "content": [image]}])).status_code == 400
+    assert (await ask(client, [{"role": "user", "content": [{"type": "text", "text": "hi"}]}])).status_code == 200
     assert len(upstream.calls) == 1
 
 

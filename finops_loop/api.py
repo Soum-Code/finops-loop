@@ -53,6 +53,11 @@ def _text(content: JsonValue) -> str:
     return content if isinstance(content, str) else json.dumps(content, sort_keys=True)
 
 
+def _is_text_only(messages: list[dict[str, JsonValue]]) -> bool:
+    parts = [p for m in messages if isinstance(content := m.get("content"), list) for p in content]
+    return all(p.get("type") in ("text", "refusal") for p in parts if isinstance(p, dict))
+
+
 def step_from_messages(task_id: str, messages: list[dict[str, JsonValue]]) -> Step:
     """Turn the newest group of tool calls and their results into one step."""
     request_hash = hashlib.sha256(json.dumps(messages, sort_keys=True).encode()).hexdigest()
@@ -112,13 +117,15 @@ def create_app(settings: Settings, governor: Governor, http: httpx.AsyncClient) 
         price = settings.prices.get(body.model)
         if price is None:
             raise HTTPException(400, f"no price configured for model {body.model!r} (FINOPS_PRICES)")
+        if not _is_text_only(body.messages):
+            raise HTTPException(400, "only text input is supported: the cost of images, audio and files cannot be bounded")
         payload = body.model_dump(exclude_unset=True)
         max_output = max(body.max_completion_tokens or 0, body.max_tokens or 0)
         if not max_output:
             max_output = payload["max_tokens"] = settings.default_max_output_tokens
-        # No tokenizer is assumed. Real text runs at 3-4 bytes per token, so 2 overestimates.
+        # No tokenizer is assumed. A token is at least one byte, and digits really do run at one each.
         try:
-            input_bound = len(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()) // 2 + 1
+            input_bound = len(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode())
             step = step_from_messages(x_task_id, body.messages)
         except (ValueError, RecursionError) as exc:  # NaN, broken Unicode, absurdly nested or long values
             raise HTTPException(400, "request contains JSON that cannot be processed") from exc
@@ -182,6 +189,8 @@ def create_app(settings: Settings, governor: Governor, http: httpx.AsyncClient) 
 
 
 def _usage(reply: httpx.Response, price: Price, worst_case: Usage) -> Usage:
+    if reply.status_code == 504:  # a gateway gave up waiting; the model may have run and been billed
+        return worst_case
     if reply.is_error:
         return Usage(cost_nano_usd=0, tokens=0)
     try:
@@ -197,7 +206,10 @@ def build() -> FastAPI:
     configure_logging()
     settings = Settings()
     redis: Redis = Redis.from_url(settings.redis_url)
-    http = httpx.AsyncClient(timeout=settings.request_timeout_s)
+    http = httpx.AsyncClient(
+        timeout=settings.request_timeout_s,
+        limits=httpx.Limits(max_connections=None),  # a slow local model must not block paid calls
+    )
     app = create_app(settings, Governor(redis, MiniLMEmbedder(settings.embedding_model), settings.policy), http)
 
     @asynccontextmanager
