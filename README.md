@@ -77,7 +77,7 @@ The hashes are not anonymous: someone who can read Redis could guess a short val
 
 ## Measured results
 
-Replay measured on 2026-12-27, latency on 2026-12-26, on a Ryzen 7 8840HS, Windows 11, Python 3.13, Redis 7 in Docker Desktop.
+Measured on 2026-12-27 on a Ryzen 7 8840HS, Windows 11, Python 3.13, Redis 7 in Docker Desktop.
 
 **These traces are synthetic and written by the author of the detector.** They show how it behaves on known
 patterns, not how often real agents loop (see below). Token sizes are assumed (1,500 + 400 per step in, 250 out). Loops run
@@ -122,16 +122,18 @@ killed is a wrongful kill. 95% intervals:
 - A long error with one changing word. Matching these also killed agents that re-read a growing log.
 - A stuck call with a different, new step between repeats. It has the same shape as edit, test, edit, test.
 
-**Latency** of the check, every step new, worst of three runs of 400 samples:
+**Latency** of the check, every step new, worst of six runs of 400 samples:
 
 | | p50 | p95 |
 |---|---|---|
-| Loop and budget check, without the embedding model | 2.5 ms | 3.6 ms |
-| With MiniLM, 51-character result | 7.8 ms | 9.7 ms |
-| With MiniLM, 295-character result | 10.2 ms | 13.3 ms |
+| Loop and budget check, without the embedding model | 3.4 ms | 6.5 ms |
+| With MiniLM, 51-character result | 10.4 ms | 16.2 ms |
+| With MiniLM, 295-character result | 13.4 ms | 17.7 ms |
 
-The 15 ms p95 target is met with MiniLM's inference counted, for one caller at a time. The model is converted to
-8-bit ONNX at startup, which adds a few seconds.
+The target was 15 ms p95 without model inference, and it is met. With MiniLM's own inference included it is not
+reliably met: these runs shared the laptop with other programs, and on a quieter day the same table read 3.6, 9.7 and
+13.3 ms. All of this is for one caller at a time. The model is converted to 8-bit ONNX at startup, which adds a few
+seconds.
 
 **A real local model** was tried once: Qwen2.5-0.5B (4-bit) on a llama.cpp server took the downgraded call. It asked
 for the same failing page again, so expect the downgrade to make a loop free, not to solve it.
